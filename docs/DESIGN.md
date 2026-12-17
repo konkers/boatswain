@@ -304,6 +304,9 @@ There is no bundled default set: the consumer composes the tasks they want
 and references them in their aggregates in the order they should run
 (cheapest-first).
 
+Cargo's built-in unused-dependency lint overlaps `machete` — §5.8 records
+why the factory stays.
+
 A factory looks like:
 
 ```rust
@@ -638,6 +641,40 @@ toolchain. A bare `bool` was also rejected
 as uninformative at the call site (`fmt(true)` — true means what?). Cost:
 every call site carries an options argument; `CargoOptions::default()`
 (runtime) and `CargoOptions::new` (const) keep it to one short expression.
+
+### 5.8 Machete, despite the built-in lint
+
+Recent cargo flags unused dependencies itself: the
+`cargo::unused_dependencies` lint fires during any build (warn by default)
+and can be raised to `deny` through `[lints.cargo]`, gating CI with no
+extra tool. For the common case the tools agree — a genuinely unused
+dependency is caught by either, and neither falsely flags dev-, build-,
+target-, or feature-scoped dependencies.
+
+Chosen: **keep the `machete` standard task** (§4). The built-in lint's
+verdict depends on what the current invocation compiled; machete's is a
+static scan of the sources, and the difference shows:
+
+- A dependency used only in `#[cfg(test)]` code reads as unused under
+  `cargo build` and as used under `cargo test` — the lint's answer changes
+  with the command; machete's does not.
+- A regular dependency used only under another platform's `cfg` block is
+  flagged by the lint on the current platform; machete stays quiet. The
+  lint is arguably enforcing better hygiene there — proper
+  `[target.'cfg(...)'.dependencies]` scoping — but machete is the smoother
+  fit for manifests written before the habit.
+- Machete carries a per-dependency escape hatch
+  (`[package.metadata.cargo-machete] ignored`); `[lints.cargo]` offers
+  package-wide levels only.
+- The lint is new: on a toolchain that predates it, machete is the only
+  option.
+
+Alternatives: drop the factory and point consumers at
+`[lints.cargo] unused_dependencies = "deny"` instead — rejected: the
+factory is one opt-in function, and the differences above decide it for
+projects with test-only, cross-platform, or pre-lint-toolchain concerns.
+Both tools share one blind spot — a dependency used only in doctests is
+flagged by either — so it favors neither.
 
 ## 6. Implementation plan
 

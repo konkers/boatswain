@@ -4,9 +4,13 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[lints]
+workspace = true
+
 [dependencies]
 
 [workspace]
+members = ["xtask"]
 
 # Packages opt in with `[lints] workspace = true`. Baseline: the pedantic
 # group at warn; tighten per-lint as the code settles.
