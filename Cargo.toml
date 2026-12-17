@@ -1,0 +1,14 @@
+[package]
+name = "boatswain"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+
+[workspace]
+
+# Packages opt in with `[lints] workspace = true`. Baseline: the pedantic
+# group at warn; tighten per-lint as the code settles.
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
