@@ -17,5 +17,6 @@ pub use console::Emoji;
 
 pub use crate::cli::run;
 pub use crate::task::{
-    Aggregate, CargoOptions, Command, Context, RunFn, SuccessReportFn, Task, TaskError, Toolchain,
+    Aggregate, CargoOptions, Command, Context, CoverageOptions, RunFn, SuccessReportFn, Task,
+    TaskError, Toolchain,
 };
