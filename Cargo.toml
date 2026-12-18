@@ -8,6 +8,10 @@ license = "MIT"
 workspace = true
 
 [dependencies]
+clap = "4"
+console = "0.16"
+indicatif = "0.18"
+thiserror = "2"
 
 [workspace]
 members = ["xtask"]

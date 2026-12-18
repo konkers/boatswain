@@ -10,7 +10,9 @@ compose their own task sets and aggregates on top.
 
 ## Status
 
-Design approved; implementation not started yet. The full design lives in
+Design approved; the library is implemented (CLI, streaming and captured
+execution, spinner UI, failure reports, exit codes, and the standard
+tasks). The repo's own xtask crate is next. The full design lives in
 [docs/DESIGN.md](docs/DESIGN.md): the public API, execution semantics,
 design decisions, and the implementation plan.
 
