@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use clap::Command as ClapCommand;
+use clap::{Arg, ArgAction, Command as ClapCommand};
 use thiserror::Error;
 
 use crate::runner;
@@ -14,6 +14,9 @@ use crate::task::{Aggregate, Task};
 /// Task and aggregate names must be unique and disjoint, and every name in
 /// every aggregate's task list must match a registered task; violations are
 /// startup errors (exit code 2).
+///
+/// Aggregate subcommands accept `--stream`, which streams each task's
+/// output straight to the console instead of capturing it
 ///
 /// # Panics
 ///
@@ -29,7 +32,10 @@ pub fn run(tasks: &[Task], aggregates: &[Aggregate]) -> ExitCode {
     match matches.subcommand_name() {
         Some(name) => {
             if let Some(aggregate) = aggregates.iter().find(|a| a.name == name) {
-                return runner::run_aggregate(tasks, aggregate);
+                let stream = matches
+                    .subcommand_matches(name)
+                    .is_some_and(|m| m.get_flag("stream"));
+                return runner::run_aggregate(tasks, aggregate, stream);
             }
 
             let task = tasks
@@ -53,7 +59,14 @@ fn build_cli(tasks: &[Task], aggregates: &[Aggregate]) -> ClapCommand {
         cli = cli.subcommand(ClapCommand::new(task.name).about(task.about));
     }
     for aggregate in aggregates {
-        cli = cli.subcommand(ClapCommand::new(aggregate.name).about(aggregate.about));
+        cli = cli.subcommand(
+            ClapCommand::new(aggregate.name).about(aggregate.about).arg(
+                Arg::new("stream")
+                    .long("stream")
+                    .action(ArgAction::SetTrue)
+                    .help("Stream task output to the console instead of capturing it"),
+            ),
+        );
     }
     cli
 }
@@ -173,6 +186,21 @@ mod tests {
             "{}",
             aggregate_help
         );
+    }
+
+    #[test]
+    fn aggregate_subcommands_accept_the_stream_flag() {
+        let tasks = [task("fmt")];
+        let aggregates = [aggregate("ci", &["fmt"])];
+
+        let mut cli = build_cli(&tasks, &aggregates);
+        let aggregate_help = cli
+            .find_subcommand_mut("ci")
+            .expect("ci subcommand")
+            .render_help()
+            .to_string();
+
+        assert!(aggregate_help.contains("--stream"), "{}", aggregate_help);
     }
 
     #[test]

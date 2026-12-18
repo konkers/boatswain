@@ -260,7 +260,9 @@ pub struct Task {
 
 /// A named aggregate command.
 ///
-/// Runs its task list behind one spinner with a closing summary.
+/// Runs its task list with a closing summary. Each task's output is
+/// captured for the summary UI unless the command is passed the
+/// `--stream` flag.
 pub struct Aggregate {
     /// The subcommand name.
     pub name: &'static str,
