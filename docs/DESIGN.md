@@ -111,8 +111,12 @@ boatswain/
 ```
 
 Library internals are private; only `lib.rs` re-exports. Dependencies stay
-`clap 4`, `console 0.16`, `indicatif 0.18` — the same three the machinery
-already uses.
+`clap 4`, `console 0.16`, `indicatif 0.18`, and `thiserror 2` — the same
+three the machinery already uses, plus thiserror. Startup-validation
+failures are a closed set, so they are a typed enum (`NameError`, in
+`cli.rs`) with `Display`/`Error` derived via thiserror rather than string
+errors: tests match the semantic variant (`DuplicateTask("fmt")`) instead
+of message strings, and the copy can improve without a test edit.
 
 ### Naming
 
@@ -350,7 +354,8 @@ fn fmt_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
 - **`coverage()` brings its report along.** The llvm-cov JSON parsing
   behind the common implementation's `report_coverage` helper is
   tool-standardized, not project-specific, so it lives in the library with
-  the task and is re-exported (`boatswain::report_coverage`). One
+  the task: a private function wired in as the task's `success_report`,
+  which consumers never name. One
   generalization: the common implementation hardcodes `--exclude xtask`,
   and the library cannot know a consumer's xtask package name, so the
   standard `coverage()` factory omits the exclude. Consumers
@@ -590,9 +595,9 @@ Chosen: a small library enum, **`TaskError`** (`Failed`/`Launch`/`Other`),
 because the runner needs structure back from the closure: rendered command
 for the re-run hint, exit status, and captured output for the aggregate
 failure block — all of which `Box<dyn Error>` would flatten into a string
-and lose. `Other(Box<dyn Error>)` keeps the std-only dependency list;
-`anyhow` behind a feature remains a later option (an `anyhow::Error` fits
-in `Other`).
+and lose. `Other(Box<dyn Error>)` stays type-erased: consumer task code
+can fail in ways no closed enum anticipates, so its errors pass through
+untouched.
 
 ### 5.5 Where the library lives
 
@@ -724,8 +729,9 @@ alongside each module (§7):
 - `cli.rs` — clap generation from the task and aggregate lists, dispatch,
   and name validation (violations are exit code 2).
 - `tasks.rs` — the eight standard factories taking `CargoOptions`, and
-  the coverage report: `report_coverage` public, the JSON-reading and
-  percent-formatting helpers private.
+  the coverage report: `report_coverage` and the JSON-reading and
+  percent-formatting helpers private — the report rides in on the task's
+  `success_report`.
 - `lib.rs` — the public surface: re-exports only (§3).
 - Exit: the library compiles with `cargo clippy`/`fmt` clean; unit tests
   pass.

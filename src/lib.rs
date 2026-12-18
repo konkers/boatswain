@@ -1,14 +1,21 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! A reusable library for building `cargo xtask` runners.
+//!
+//! A consumer defines its tasks in Rust — the standard checks the library
+//! ships, plus tasks of its own — and the library supplies everything
+//! around them: the CLI, streaming and captured execution, the spinner UI,
+//! failure reports, and exit codes. See `docs/DESIGN.md` for the full
+//! design.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod cli;
+mod env;
+mod runner;
+mod task;
+pub mod tasks;
+mod ui;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use console::Emoji;
+
+pub use crate::cli::run;
+pub use crate::task::{
+    Aggregate, CargoOptions, Command, Context, RunFn, SuccessReportFn, Task, TaskError, Toolchain,
+};
