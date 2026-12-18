@@ -9,10 +9,7 @@ use thiserror::Error;
 use crate::runner;
 use crate::task::{Aggregate, Task};
 
-/// Build the CLI from `tasks` and `aggregates`, parse argv, and run the
-/// selected command. A single task runs in streaming mode; an aggregate
-/// runs its task list in capturing mode behind a spinner with a closing
-/// summary.
+/// Parse command line arguments and run the specified task.
 ///
 /// Task and aggregate names must be unique and disjoint, and every name in
 /// every aggregate's task list must match a registered task; violations are
@@ -45,7 +42,9 @@ pub fn run(tasks: &[Task], aggregates: &[Aggregate]) -> ExitCode {
     }
 }
 
-/// Build the clap CLI: every task and aggregate becomes a subcommand.
+/// Build the clap CLI.
+///
+/// Tasks and aggregates become subcommands.
 fn build_cli(tasks: &[Task], aggregates: &[Aggregate]) -> ClapCommand {
     let mut cli = ClapCommand::new("xtask")
         .bin_name("cargo xtask")
@@ -59,7 +58,7 @@ fn build_cli(tasks: &[Task], aggregates: &[Aggregate]) -> ClapCommand {
     cli
 }
 
-/// Why a registered name set was rejected at startup.
+/// An error when validating task naming rules.
 #[derive(Debug, Error)]
 enum NameError<'a> {
     /// A task name is registered more than once.
@@ -75,13 +74,12 @@ enum NameError<'a> {
     UnregisteredTask { aggregate: &'a str, task: &'a str },
 }
 
-/// Check the registered names: task and aggregate names unique and
-/// disjoint, and every aggregate task name matching a registered task.
+/// Validate if task and aggregate names are valid.
+///
+/// See [`run`] for validation rules.
+///
 /// Returns the first violation found.
 fn validate_names<'a>(tasks: &'a [Task], aggregates: &'a [Aggregate]) -> Result<(), NameError<'a>> {
-    // A handful of names, checked once per invocation: a linear-scan `Vec`
-    // beats a `HashSet`'s hashing at this scale, and a hash set only pays
-    // off at sizes an xtask never reaches.
     let mut seen: Vec<&str> = Vec::new();
 
     for task in tasks {

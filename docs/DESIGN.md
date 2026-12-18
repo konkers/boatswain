@@ -2,6 +2,11 @@
 
 Status: approved
 
+AI Disclosure:  This design was created with the assistance of 
+Pi (Qwen4-35B-A3B via Strata).  It has been vetted but no effort has been
+made to clean up it's AI slop writing style.  It is kept as an artifact
+in the repository primarily so that agents can understand the design.
+
 **Scope.** **`boatswain`** is a library for building `cargo xtask` runners.
 A consumer defines its tasks in Rust — the standard checks the library
 ships, plus tasks of its own — and the library supplies everything around
@@ -366,13 +371,13 @@ fn fmt_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
 - **`coverage()` brings its report along — and its excludes.** The llvm-cov
   JSON parsing behind the common implementation's `report_coverage` helper
   is tool-standardized, not project-specific, so it lives in the library
-  with the task: a private function wired in as the task's `success_report`,
-  which consumers never name. The `llvm-cov` invocation stays in the library
-  too: the common implementation hardcodes `--exclude xtask`, but the
-  library cannot know a consumer's package names, so the excluded packages
-  ride in on a `CoverageOptions` — the one part of the invocation a consumer
-  supplies. The repo's own xtask excludes its `xtask` crate that way; no
-  consumer hand-writes the command.
+  with the task: a private function wired in as the task's `success_report`
+  (§5.9), which consumers never name. The `llvm-cov` invocation stays in the
+  library too: the common implementation
+  hardcodes `--exclude xtask`, but the library cannot know a consumer's
+  package names, so the excluded packages ride in on a `CoverageOptions` —
+  the one part of the invocation a consumer supplies. The repo's own xtask
+  excludes its `xtask` crate that way; no consumer hand-writes the command.
 - **Composition is just an array.** The set is a plain array mixing
   standard tasks with the consumer's own, built at runtime (§4 "Entry
   point"). There are no feature flags and no bundled default set: a
@@ -693,6 +698,24 @@ projects with test-only, cross-platform, or pre-lint-toolchain concerns.
 Both tools share one blind spot — a dependency used only in doctests is
 flagged by either — so it favors neither.
 
+### 5.9 The coverage report stays private
+
+The common implementation exposed `report_coverage` as a named helper the
+runner called after the coverage step, and the library's first design
+re-exported it (`boatswain::report_coverage`) for consumers composing
+coverage themselves. Chosen: **a private function in `tasks.rs`**, wired in
+as the `coverage()` task's `success_report` — the task metadata carries the
+report, the runner prints it, and consumers never name it. The re-export
+lost its last scenario along the way: the run-swap override idiom that
+composed coverage in the first design kept the report by keeping the task's
+`success_report` field whole — it never named the function — and once
+`CoverageOptions` (§4) absorbed the exclusion case, the factory was the
+only way in. Alternative: keep the export so a consumer could attach the
+standard report to a task of their own — rejected: no consumer scenario
+names it today, and a custom task that measures coverage its own way can
+supply its own report. The JSON-reading and percent-formatting helpers stay
+private beside it.
+
 ## 6. Implementation plan
 
 The repo starts from the `cargo new` template: a root package with a
@@ -743,7 +766,7 @@ alongside each module (§7):
 - `tasks.rs` — the eight standard factories taking `CargoOptions`, and
   the coverage report: `report_coverage` and the JSON-reading and
   percent-formatting helpers private — the report rides in on the task's
-  `success_report`.
+  `success_report` (§5.9).
 - `lib.rs` — the public surface: re-exports only (§3).
 - Exit: the library compiles with `cargo clippy`/`fmt` clean; unit tests
   pass.

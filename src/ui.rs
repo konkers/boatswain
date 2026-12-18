@@ -1,5 +1,4 @@
-//! Output formatting: headlines, shell-command rendering, inset text, and
-//! the shared emoji.
+//! Helper related to the UI.
 
 use console::{self, Emoji};
 
@@ -15,7 +14,7 @@ pub(crate) const FAILED: Emoji<'_, '_> = Emoji("❌ ", "");
 /// Prefixes a task's success report.
 pub(crate) const REPORT: Emoji<'_, '_> = Emoji("📄 ", "");
 
-/// The task's headline: emoji, bold `[name]` label, and description.
+/// Format the task's headline.
 pub(crate) fn format_headline(emoji: &Emoji<'_, '_>, name: &str, status: &str) -> String {
     format!(
         "{}{} {}",
@@ -25,13 +24,12 @@ pub(crate) fn format_headline(emoji: &Emoji<'_, '_>, name: &str, status: &str) -
     )
 }
 
-/// The line printed before a command runs in streaming mode.
+/// Format the line printed before a command runs in streaming mode.
 pub(crate) fn format_running_line(command: &str) -> String {
     format!("Running `{}`", console::style(command).bold())
 }
 
-/// The invocation as a copy-pasteable shell command: environment prefixes,
-/// then program, then arguments.
+/// Format the tasks command as a copy-pasteable shell command.
 pub(crate) fn format_shell_command(
     program: &str,
     args: &[String],
@@ -46,7 +44,7 @@ pub(crate) fn format_shell_command(
     parts.join(" ")
 }
 
-/// The re-run hint shown with a failed task's output.
+/// Format the re-run hint shown with a failed task's output.
 pub(crate) fn format_rerun_hint(command: &str) -> String {
     format!(
         "{RERUN}{} {}",
@@ -55,8 +53,10 @@ pub(crate) fn format_rerun_hint(command: &str) -> String {
     )
 }
 
-/// Print text attached to a task line: indented to the task's emoji column
-/// behind a bar gutter, closed with an L-shaped corner on the last line.
+/// Print text attached to a task line.
+///
+/// Indented to the task's emoji column behind a bar gutter, closed with an
+/// L-shaped corner on the last line.
 pub(crate) fn print_inset_text(gutter: usize, text: &str) {
     let lines: Vec<&str> = text.lines().collect();
     for (index, line) in lines.iter().enumerate() {

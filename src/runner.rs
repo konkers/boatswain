@@ -83,8 +83,7 @@ pub(crate) fn run_aggregate(tasks: &[Task], aggregate: &Aggregate) -> ExitCode {
     print_summary(total, &failures, started.elapsed())
 }
 
-/// The failure block for a task's failed run: the FAILED header, whatever
-/// detail the error carries, and the re-run hint.
+/// The failure block for a task's failed run.
 fn format_failure_block(task: &Task, error: &TaskError) -> String {
     match error {
         TaskError::Failed {
@@ -124,7 +123,9 @@ fn format_failure_block(task: &Task, error: &TaskError) -> String {
     }
 }
 
-/// Print the run's closing summary, yielding the process exit code.
+/// Print the run's closing summary.
+///
+/// Returns the exit code for the entire run.  
 fn print_summary(total: usize, failures: &[&str], elapsed: Duration) -> ExitCode {
     let checks = if total == 1 { "check" } else { "checks" };
     eprintln!();
