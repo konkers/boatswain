@@ -6,7 +6,7 @@
 //! Features include:
 //!
 //! * CLI and argument parsing
-//! * Multi-step aggregate tasks with nice UI and input capture.
+//! * Multi-step aggregate tasks with nice UI
 //! * Bundled set of common [`tasks`]
 //! * Extensible with repo specific tasks and flows
 //!

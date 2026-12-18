@@ -31,8 +31,29 @@ pub(crate) fn run_streaming(task: &Task) -> ExitCode {
     }
 }
 
+/// Run an aggregate's task list with a closing summary.
+///
+/// With `stream`, each task's output streams straight to the console and
+/// no spinner is shown — the mode CI systems run with. Otherwise the run
+/// happens behind one spinner with each task's output captured.
+pub(crate) fn run_aggregate(tasks: &[Task], aggregate: &Aggregate, stream: bool) -> ExitCode {
+    if stream {
+        run_aggregate_streamed(tasks, aggregate)
+    } else {
+        run_aggregate_captured(tasks, aggregate)
+    }
+}
+
+/// Find a registered task by name.
+fn find_task<'a>(tasks: &'a [Task], name: &str) -> &'a Task {
+    tasks
+        .iter()
+        .find(|task| task.name == name)
+        .expect("aggregate task names are validated at startup")
+}
+
 /// Run an aggregate's task list behind one spinner with a closing summary.
-pub(crate) fn run_aggregate(tasks: &[Task], aggregate: &Aggregate) -> ExitCode {
+fn run_aggregate_captured(tasks: &[Task], aggregate: &Aggregate) -> ExitCode {
     let context = Context::new(env::find_workspace_root(), OutputMode::Capture);
     let started = Instant::now();
     let total = aggregate.tasks.len();
@@ -42,10 +63,7 @@ pub(crate) fn run_aggregate(tasks: &[Task], aggregate: &Aggregate) -> ExitCode {
     let mut failures = Vec::new();
 
     for (index, name) in aggregate.tasks.iter().enumerate() {
-        let task = tasks
-            .iter()
-            .find(|task| task.name == name)
-            .expect("aggregate task names are validated at startup");
+        let task = find_task(tasks, name);
         let prefix = format!("[{}/{total}]", index + 1);
 
         let spinner = ProgressBar::new_spinner()
@@ -73,6 +91,41 @@ pub(crate) fn run_aggregate(tasks: &[Task], aggregate: &Aggregate) -> ExitCode {
                     console::style(&prefix).bold().red(),
                     ui::format_headline(&task.emoji, task.name, task.status)
                 );
+                ui::print_inset_text(prefix.len() + 1, &format_failure_block(task, &error));
+                eprintln!();
+                failures.push(task.name);
+            }
+        }
+    }
+
+    print_summary(total, &failures, started.elapsed())
+}
+
+/// Run an aggregate's task list with each task's output streaming straight
+/// to the console and no spinner.
+fn run_aggregate_streamed(tasks: &[Task], aggregate: &Aggregate) -> ExitCode {
+    let context = Context::new(env::find_workspace_root(), OutputMode::Stream);
+    let started = Instant::now();
+    let total = aggregate.tasks.len();
+    let mut failures = Vec::new();
+
+    for (index, name) in aggregate.tasks.iter().enumerate() {
+        let task = find_task(tasks, name);
+        let prefix = format!("[{}/{total}]", index + 1);
+
+        eprintln!(
+            "{} {}",
+            console::style(&prefix).bold(),
+            ui::format_headline(&task.emoji, task.name, task.status)
+        );
+
+        match (task.run)(&context) {
+            Ok(()) => {
+                if let Some(report) = task.success_report.and_then(|build| build(&context)) {
+                    ui::print_inset_text(prefix.len() + 1, &format!("{}{report}", ui::REPORT));
+                }
+            }
+            Err(error) => {
                 ui::print_inset_text(prefix.len() + 1, &format_failure_block(task, &error));
                 eprintln!();
                 failures.push(task.name);
@@ -178,6 +231,36 @@ mod tests {
         #[cfg(windows)]
         let raw = 1;
         ExitStatus::from_raw(raw)
+    }
+
+    #[test]
+    fn streamed_aggregate_runs_its_tasks_and_succeeds() {
+        let tasks = [sample_task()];
+        let aggregate = Aggregate {
+            name: "ci",
+            about: "A ci aggregate",
+            tasks: vec!["demo".to_owned()],
+        };
+
+        let code = run_aggregate(&tasks, &aggregate, true);
+
+        assert_eq!(code, ExitCode::SUCCESS);
+    }
+
+    #[test]
+    fn streamed_aggregate_fails_when_a_task_fails() {
+        let mut task = sample_task();
+        task.run = Box::new(|_| Err(TaskError::Other("the manifest is malformed".into())));
+        let tasks = [task];
+        let aggregate = Aggregate {
+            name: "ci",
+            about: "A ci aggregate",
+            tasks: vec!["demo".to_owned()],
+        };
+
+        let code = run_aggregate(&tasks, &aggregate, true);
+
+        assert_eq!(code, ExitCode::FAILURE);
     }
 
     #[test]
