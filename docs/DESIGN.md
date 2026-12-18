@@ -105,7 +105,7 @@ boatswain/
 │   └── ui.rs               # headlines, shell-command rendering, inset text, emojis
 ├── xtask/                  # the repo's own xtask: CI utility + dogfood + e2e test
 │   ├── Cargo.toml          # depends on the library only — no clap/console/indicatif
-│   └── src/main.rs         # standard tasks + a coverage override + aggregates + run()
+│   └── src/main.rs         # standard tasks + a custom task + aggregates + run()
 ├── docs/DESIGN.md
 └── STYLE.md                # library code follows it (see §7)
 ```
@@ -262,7 +262,9 @@ they are the checks nearly every Rust repo runs — so the library provides
 them as a `tasks` module of factories. Consumers opt in by listing the tasks
 they want. Every standard task bottoms out in a `cargo` invocation, so
 every factory takes a `CargoOptions` and builds its command through
-`ctx.cargo`, which applies the options in one place:
+`ctx.cargo`, which applies the options in one place. Coverage adds a second
+options struct — `CoverageOptions` — for the one part of its invocation only
+the consumer knows:
 
 ```rust
 /// The rustup toolchain a cargo-based task runs under.
@@ -289,6 +291,16 @@ impl CargoOptions {
     /// Options for `toolchain` — shorthand for the struct literal.
     pub const fn new(toolchain: Toolchain) -> Self;
 }
+
+/// Options for the coverage task: the packages to leave out of the report.
+/// The library cannot know a consumer's package names, so the exclusions
+/// ride in on this struct — the `llvm-cov` invocation itself stays in the
+/// library, and a consumer never hand-writes it.
+#[derive(Clone, Default)]
+pub struct CoverageOptions {
+    /// Packages to exclude, each passed to `llvm-cov` as `--exclude`.
+    pub exclude: Vec<String>,
+}
 ```
 
 ```rust
@@ -300,7 +312,7 @@ pub mod tasks {
     pub fn doc(options: CargoOptions) -> Task;
     pub fn check(options: CargoOptions) -> Task;
     pub fn test(options: CargoOptions) -> Task;
-    pub fn coverage(options: CargoOptions) -> Task;
+    pub fn coverage(cargo: CargoOptions, coverage: CoverageOptions) -> Task;
 }
 ```
 
@@ -351,20 +363,16 @@ fn fmt_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
   `fmt(CargoOptions::new(Toolchain::Nightly))` to run
   `cargo +nightly fmt`. The subcommand name stays `"fmt"` under any
   toolchain, so an aggregate's task list never depends on the choice.
-- **`coverage()` brings its report along.** The llvm-cov JSON parsing
-  behind the common implementation's `report_coverage` helper is
-  tool-standardized, not project-specific, so it lives in the library with
-  the task: a private function wired in as the task's `success_report`,
-  which consumers never name. One
-  generalization: the common implementation hardcodes `--exclude xtask`,
-  and the library cannot know a consumer's xtask package name, so the
-  standard `coverage()` factory omits the exclude. Consumers
-  who want one use the override idiom below — the repo's own xtask does
-  exactly that.
-- **Overrides keep the metadata.** `run` is a public field, so a consumer
-  can take a standard task, keep its name, about, emoji, and success
-  report, and swap the work by reassigning the field — §4 "Entry point"
-  does this for coverage.
+- **`coverage()` brings its report along — and its excludes.** The llvm-cov
+  JSON parsing behind the common implementation's `report_coverage` helper
+  is tool-standardized, not project-specific, so it lives in the library
+  with the task: a private function wired in as the task's `success_report`,
+  which consumers never name. The `llvm-cov` invocation stays in the library
+  too: the common implementation hardcodes `--exclude xtask`, but the
+  library cannot know a consumer's package names, so the excluded packages
+  ride in on a `CoverageOptions` — the one part of the invocation a consumer
+  supplies. The repo's own xtask excludes its `xtask` crate that way; no
+  consumer hand-writes the command.
 - **Composition is just an array.** The set is a plain array mixing
   standard tasks with the consumer's own, built at runtime (§4 "Entry
   point"). There are no feature flags and no bundled default set: a
@@ -404,28 +412,39 @@ pub fn run(tasks: &[Task], aggregates: &[Aggregate]) -> ExitCode;
 
 The library ships no opinionated default set — no bundled `ci`, no bundled
 tasks — so the consumer composes the tasks they want and defines the
-aggregates that run them. The repo's own xtask crate's `main` — seven
-standard tasks, one override, one custom task, two aggregates:
+aggregates that run them. The repo's own xtask crate's `main` — eight
+standard tasks, one custom task, two aggregates:
 
 ```rust
 //! Workspace automation tasks. Run via the `cargo xtask` alias.
 
 use std::process::ExitCode;
 
-use boatswain::{Aggregate, Context, CargoOptions, Emoji, Task, TaskError, tasks};
+use boatswain::{Aggregate, CargoOptions, Context, CoverageOptions, Emoji, Task, Toolchain, tasks};
 
 fn main() -> ExitCode {
     let stable = CargoOptions::default();
+
+    // rustfmt.toml sets nightly-only options (imports_granularity,
+    // group_imports); stable rustfmt warns and ignores them, so fmt runs
+    // under nightly to check against the options actually in force.
+    let nightly = CargoOptions::new(Toolchain::Nightly);
+
+    // The xtask crate is the runner, not what coverage measures.
+    let coverage = CoverageOptions {
+        exclude: ["xtask"].map(String::from).to_vec(),
+    };
+
     let tasks = [
-        tasks::fmt(stable),
+        tasks::fmt(nightly),
         tasks::machete(stable),
         tasks::deny(stable),
         tasks::check(stable),
         tasks::clippy(stable),
         tasks::doc(stable),
         tasks::test(stable),
-        coverage_excluding(stable, "xtask"),
-        root(),
+        tasks::coverage(stable, coverage),
+        example(),
     ];
 
     // Aggregates this repo defines: `ci` mirrors the common
@@ -435,8 +454,7 @@ fn main() -> ExitCode {
             name: "ci",
             about: "Run every check, cheapest first",
             tasks: [
-                "fmt", "machete", "deny", "check", "clippy", "doc", "test",
-                "coverage", "root",
+                "fmt", "machete", "deny", "check", "clippy", "doc", "test", "coverage",
             ]
             .map(String::from)
             .to_vec(),
@@ -444,47 +462,36 @@ fn main() -> ExitCode {
         Aggregate {
             name: "lint",
             about: "Run just the linters",
-            tasks: ["machete", "deny", "clippy"].map(String::from).to_vec(),
+            tasks: ["fmt", "machete", "deny", "clippy"]
+                .map(String::from)
+                .to_vec(),
         },
     ];
 
     boatswain::run(&tasks, &aggregates)
 }
 
-/// The standard coverage step, but excluding this repo's xtask package:
-/// keep the metadata and report, swap the work.
-fn coverage_excluding(options: CargoOptions, package: &'static str) -> Task {
-    let mut task = tasks::coverage(options);
-    task.run = Box::new(move |ctx| coverage_run(ctx, options, package));
-    task
-}
-
-fn coverage_run(
-    ctx: &Context,
-    options: CargoOptions,
-    package: &str,
-) -> Result<(), TaskError> {
-    ctx.cargo(options)
-        .args(["llvm-cov", "--workspace", "--exclude", package, "--locked", "--html"])
-        .run()
-}
-
-/// A task only this repo needs.
-fn root() -> Task {
+/// An example of a repo-specific command.
+fn example() -> Task {
     Task {
-        name: "root",
-        about: "Print the workspace root",
-        status: "Printing the workspace root",
-        emoji: Emoji("📂 ", ""),
+        name: "example",
+        about: "An example repo-specific command",
+        status: "Running the example command",
+        emoji: Emoji("📦 ", ""),
         install_hint: None,
-        success_report: None,
-        run: Box::new(root_run),
+        success_report: Some(example_report),
+        run: Box::new(|_| Ok(())),
     }
 }
 
-fn root_run(ctx: &Context) -> Result<(), TaskError> {
-    println!("workspace root: {}", ctx.root.display());
-    Ok(())
+/// Report the workspace root, read off the context — the same
+/// context-as-input approach the coverage report takes.
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "signature required by SuccessReportFn"
+)]
+fn example_report(ctx: &Context) -> Option<String> {
+    Some(format!("workspace root: {}", ctx.root.display()))
 }
 ```
 
@@ -497,8 +504,7 @@ the eight step definitions (`tasks` provides them), the hardcoded
 helpers (the library owns them with `coverage()`), and the `Step` type —
 one `Task` covers everything. What stays project-specific: the composition
 choice (which standard tasks, which toolchains, which aggregates), and
-tasks only that repo needs — its coverage override, its `root` task, and
-its `lint` aggregate.
+tasks only that repo defines — its `example` task and its `lint` aggregate.
 
 Consumers wire up the alias themselves (`[alias] xtask = "run -p xtask"` in
 `.cargo/config.toml`); the library only needs `CARGO_MANIFEST_DIR`, which
@@ -647,6 +653,12 @@ as uninformative at the call site (`fmt(true)` — true means what?). Cost:
 every call site carries an options argument; `CargoOptions::default()`
 (runtime) and `CargoOptions::new` (const) keep it to one short expression.
 
+`CargoOptions` carries cargo-wide options only. A single tool's own knob
+lives in that tool's struct: coverage's excluded packages ride in on a
+dedicated `CoverageOptions`, which `coverage` takes as a second argument.
+That keeps `CargoOptions` genuinely cargo-wide and the tool-specific policy
+visible where the task is composed.
+
 ### 5.8 Machete, despite the built-in lint
 
 Recent cargo flags unused dependencies itself: the
@@ -738,24 +750,23 @@ alongside each module (§7):
 
 ### Phase 3 — The repo's own xtask
 
-- `xtask/src/main.rs` becomes the §4 listing: `tasks::*` factories, a
-  coverage override that keeps the standard metadata and report and swaps
-  the work (reassigning `task.run`), one custom task, and the `ci`/`lint`
-  aggregates; everything else is `run(...)`.
+- `xtask/src/main.rs` becomes the §4 listing: `tasks::*` factories
+  (coverage supplied with its `CoverageOptions`), one custom task, and the
+  `ci`/`lint` aggregates; everything else is `run(...)`.
 - The xtask depends on the library alone — no `clap`/`console`/`indicatif`
   of its own; its tasks are closures and need none of them directly.
 - Wire the alias (`.cargo/config.toml`: `[alias] xtask = "run -p xtask"`)
-  and exercise every command end to end: each standard task, the coverage
-  override, the custom task, both aggregates, a deliberate launch failure
-  (a step whose tool is missing), and the startup validation errors (a
-  duplicate name; an aggregate task with no registered match).
+  and exercise every command end to end: each standard task, the custom
+  task, both aggregates, a deliberate launch failure (a step whose tool is
+  missing), and the startup validation errors (a duplicate name; an
+  aggregate task with no registered match).
 - Exit: `cargo xtask ci` passes; every path above behaves per §4.
 
 ### Phase 4 — Docs
 
-- The xtask's `root` task (phase 3) already exercises the custom path,
-  including a custom task listed in an aggregate to pin the direct-
-  printing behavior.
+- The xtask's `example` task (phase 3) exercises the custom path: a task
+  built as a struct literal rather than from a factory, and whose output
+  rides in on a `success_report` rather than direct printing.
 - Crate-level docs in `lib.rs`: what the crate is, the `cargo xtask`
   alias setup, a minimal first-task example, and the execution-semantics
   notes from §4. README pointing at `docs/DESIGN.md`.
@@ -788,14 +799,12 @@ alongside each module (§7):
     `+nightly` word — placed before the subcommand arguments — for those
     toolchains, and no toolchain word for `Stable`.
   - Standard tasks: `fmt` renders `cargo fmt …`, `cargo +beta fmt …`, and
-    `cargo +nightly fmt …` for the three toolchains; every factory sets
-    the full metadata; the override idiom (reassigning
-    `tasks::coverage(…).run`) swaps the work while keeping metadata and
-    report.
+    `cargo +nightly fmt …` for the three toolchains; `coverage` renders one
+    `--exclude` per package; every factory sets the full metadata.
 - **The repo's own xtask as end-to-end test**: the phase-3 walkthrough is
   the acceptance test for the implementation; it covers the standard
-  tasks, the coverage override, the custom task, the aggregates, and the
-  failure and validation paths.
+  tasks, the custom task, the aggregates, and the failure and validation
+  paths.
 - Library code follows `STYLE.md` (verb-phrase work functions, `is_`/`has_`
   predicates, instruction-style doc summaries, narrowest visibility).
 

@@ -1,0 +1,12 @@
+# cargo-deny configuration, run via `cargo xtask deny`.
+#
+# Sections not present here fall back to cargo-deny's defaults; the license
+# allow-list is the one override, because the default configuration rejects
+# the `MIT OR Apache-2.0` dual licenses common in the dependency tree.
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+]

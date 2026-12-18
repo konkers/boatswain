@@ -51,6 +51,16 @@ impl CargoOptions {
     }
 }
 
+/// Options for the coverage task: the packages to leave out of the report.
+/// The library cannot know a consumer's package names, so the exclusions
+/// are supplied here — the `llvm-cov` invocation itself stays in the
+/// library, and a consumer never hand-writes it.
+#[derive(Clone, Default)]
+pub struct CoverageOptions {
+    /// Packages to exclude, each passed to `llvm-cov` as `--exclude`.
+    pub exclude: Vec<String>,
+}
+
 /// Why a task failed. Carries what the runner needs for failure formatting:
 /// the rendered command (re-run hint), the exit status, and captured output
 /// (aggregate mode).

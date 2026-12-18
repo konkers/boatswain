@@ -8,7 +8,7 @@ use std::{env, process};
 use console::{self, Emoji};
 
 use crate::env as cargo_env;
-use crate::task::{CargoOptions, Context, Task, TaskError};
+use crate::task::{CargoOptions, Context, CoverageOptions, Task, TaskError};
 
 /// Check formatting.
 #[must_use]
@@ -163,9 +163,9 @@ fn test_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
         .run()
 }
 
-/// Report test coverage.
+/// Report test coverage, excluding the packages in `coverage`.
 #[must_use]
-pub fn coverage(options: CargoOptions) -> Task {
+pub fn coverage(cargo: CargoOptions, coverage: CoverageOptions) -> Task {
     Task {
         name: "coverage",
         about: "Report test coverage",
@@ -173,17 +173,26 @@ pub fn coverage(options: CargoOptions) -> Task {
         emoji: Emoji("📊 ", ""),
         install_hint: Some("cargo install cargo-llvm-cov --locked"),
         success_report: Some(report_coverage),
-        run: Box::new(move |ctx| coverage_run(ctx, options)),
+        run: Box::new(move |ctx| coverage_run(ctx, cargo, &coverage)),
     }
 }
 
-/// The work behind the `coverage` task. The standard factory excludes no
-/// package — the library cannot know a consumer's xtask package name;
-/// consumers that want one reassign `run` and keep the metadata.
-fn coverage_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
-    ctx.cargo(options)
-        .args(["llvm-cov", "--workspace", "--locked", "--html"])
-        .run()
+/// The work behind the `coverage` task. The library owns the `llvm-cov`
+/// invocation; [`CoverageOptions::exclude`] is the one part a consumer
+/// supplies, because only the consumer knows which packages are not what
+/// the report measures (a repo's own xtask crate, say).
+fn coverage_run(
+    ctx: &Context,
+    cargo: CargoOptions,
+    coverage: &CoverageOptions,
+) -> Result<(), TaskError> {
+    let mut command = ctx
+        .cargo(cargo)
+        .args(["llvm-cov", "--workspace", "--locked", "--html"]);
+    for package in &coverage.exclude {
+        command = command.arg("--exclude").arg(package);
+    }
+    command.run()
 }
 
 /// Name the coverage report, once one has been written.
@@ -358,7 +367,7 @@ mod tests {
             doc(options),
             check(options),
             test(options),
-            coverage(options),
+            coverage(options, CoverageOptions::default()),
         ];
         assert_eq!(tasks.len(), expected.len());
 
@@ -386,31 +395,27 @@ mod tests {
     }
 
     #[test]
-    fn the_override_idiom_swaps_the_work_and_keeps_the_metadata() {
+    fn coverage_renders_an_exclude_flag_per_package() {
+        let dir = empty_dir("boatswain-tasks-coverage");
         let options = CargoOptions::default();
-        let factory = coverage(options);
 
-        let mut task = coverage(options);
-        task.run = Box::new(|_| Ok(()));
+        let plain = rendered_command(&coverage(options, CoverageOptions::default()), &dir);
+        assert_eq!(plain, "cargo llvm-cov --workspace --locked --html");
 
-        // The swap touches the work alone: every metadata field matches the
-        // factory's own output.
-        assert_eq!(task.name, factory.name);
-        assert_eq!(task.about, factory.about);
-        assert_eq!(task.status, factory.status);
-        assert_eq!(task.emoji.0, factory.emoji.0);
-        assert_eq!(task.install_hint, factory.install_hint);
+        let excluded = rendered_command(
+            &coverage(
+                options,
+                CoverageOptions {
+                    exclude: vec!["xtask".to_owned(), "tools".to_owned()],
+                },
+            ),
+            &dir,
+        );
         assert_eq!(
-            task.success_report.is_some(),
-            factory.success_report.is_some()
+            excluded,
+            "cargo llvm-cov --workspace --locked --html --exclude xtask --exclude tools"
         );
 
-        let dir = empty_dir("boatswain-tasks-override");
-        let context = context(&dir);
-        // The kept report still reads the (absent) coverage report; the
-        // swapped work no longer launches cargo.
-        assert!((task.success_report.expect("report kept"))(&context).is_none());
-        assert!((task.run)(&context).is_ok());
         fs::remove_dir_all(&dir).unwrap();
     }
 }
