@@ -36,7 +36,7 @@ pub(crate) fn clean_cargo_env(command: &mut Command) {
     }
 }
 
-/// The workspace root directory, discovered from `CARGO_MANIFEST_DIR`.
+/// Discover the workspace root directory from `CARGO_MANIFEST_DIR`.
 ///
 /// Exits with code 2 when the environment does not carry the variable — the
 /// binary was run directly instead of via `cargo xtask`.
@@ -48,10 +48,11 @@ pub(crate) fn find_workspace_root() -> PathBuf {
     workspace_root(Path::new(&manifest_dir))
 }
 
-/// The workspace root for a manifest directory: the first `Cargo.toml` on
-/// the way up that contains a `[workspace]` table, or the parent directory
-/// when none is found — the single-crate-repo case, where the one-level-up
-/// convention holds.
+/// Discover the workspace root directory from the specified `manifest_dir`.
+///
+/// Searches for an ancestor directory that contains a `[workspace]`
+/// definition (the common xtask case).  Otherwise defaults to the parent
+/// directory (the standalone xtask crate case).
 fn workspace_root(manifest_dir: &Path) -> PathBuf {
     for dir in manifest_dir.ancestors() {
         if is_workspace_manifest(&dir.join("Cargo.toml")) {
@@ -62,10 +63,10 @@ fn workspace_root(manifest_dir: &Path) -> PathBuf {
     manifest_dir.parent().unwrap_or(manifest_dir).to_path_buf()
 }
 
-/// Whether a manifest declares a `[workspace]` table.
+/// Whether a manifest declares a `[workspace]`.
 ///
-/// A plain line scan keeps discovery cheap and dependency-free; a
-/// `[workspace.package]` or `[workspace.dependencies]` table counts too.
+/// A plain line scan keeps discovery cheap and dependency-free.
+/// `[workspace.package]` or `[workspace.dependencies]` count too.
 fn is_workspace_manifest(path: &Path) -> bool {
     let Ok(text) = fs::read_to_string(path) else {
         return false;

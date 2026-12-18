@@ -12,10 +12,12 @@ use thiserror::Error;
 use crate::{env, ui};
 
 /// The rustup toolchain a cargo-based task runs under.
+///
+/// Currently only support `stable`, `beta`, and `nightly`.
+///
+/// TODO: Add support for custom toolchain labels like pinned nightlies.
 #[derive(Clone, Copy, Default)]
 pub enum Toolchain {
-    /// No override: the toolchain `rust-toolchain.toml` pins — or the
-    /// installed default — applies. The default.
     #[default]
     Stable,
     Beta,
@@ -23,8 +25,7 @@ pub enum Toolchain {
 }
 
 impl Toolchain {
-    /// The rustup toolchain word to prepend to the cargo invocation;
-    /// `Stable` prepends nothing.
+    /// The rustup toolchain word to prepend to the cargo invocation.
     fn word(self) -> Option<&'static str> {
         match self {
             Self::Stable => None,
@@ -34,9 +35,7 @@ impl Toolchain {
     }
 }
 
-/// Options for tasks that invoke cargo. `toolchain` is the only member
-/// today; future cargo-wide options join the struct without changing
-/// factory signatures.
+/// Options for tasks that invoke cargo.
 #[derive(Clone, Copy, Default)]
 pub struct CargoOptions {
     /// The toolchain to run under.
@@ -44,29 +43,23 @@ pub struct CargoOptions {
 }
 
 impl CargoOptions {
-    /// Options for `toolchain` — shorthand for the struct literal.
     #[must_use]
     pub const fn new(toolchain: Toolchain) -> Self {
         Self { toolchain }
     }
 }
 
-/// Options for the coverage task: the packages to leave out of the report.
-/// The library cannot know a consumer's package names, so the exclusions
-/// are supplied here — the `llvm-cov` invocation itself stays in the
-/// library, and a consumer never hand-writes it.
+/// Options for the coverage task.
 #[derive(Clone, Default)]
 pub struct CoverageOptions {
     /// Packages to exclude, each passed to `llvm-cov` as `--exclude`.
     pub exclude: Vec<String>,
 }
 
-/// Why a task failed. Carries what the runner needs for failure formatting:
-/// the rendered command (re-run hint), the exit status, and captured output
-/// (aggregate mode).
+/// A task failure error.
 #[derive(Debug, Error)]
 pub enum TaskError {
-    /// The task's command exited non-zero.
+    /// The task's command exited with non-zero status.
     #[error("`{command}` {status}")]
     Failed {
         command: String,
@@ -75,25 +68,28 @@ pub enum TaskError {
         stderr: String,
     },
 
-    /// The command could not be launched at all.
+    /// The command could not be launched.
     #[error("could not launch `{command}`: {source}")]
     Launch { command: String, source: io::Error },
 
-    /// Anything else the task's code produced.
+    /// Catch-all for other errors.
+    ///
+    /// This catch-all allows for repo custom tasks to define their own errors.
     #[error("{0}")]
     Other(Box<dyn Error>),
 }
 
-/// How a task's commands execute: streamed to the terminal for a single
-/// task, captured for an aggregate.
+/// How to handle a task's output.
 #[derive(Clone, Copy)]
 pub(crate) enum OutputMode {
+    /// Stream the output immediately to the console.
     Stream,
+
+    /// Capture the output for later reporting.
     Capture,
 }
 
-/// Everything a task needs to know about where it runs, plus how its
-/// commands should execute.
+/// Execution context of a task.
 pub struct Context {
     /// The workspace root directory.
     pub root: PathBuf,
@@ -112,8 +108,7 @@ impl Context {
         Command::new(program, &self.root, self.output)
     }
 
-    /// A `cargo` command with `options` applied — the toolchain word
-    /// today, future cargo-wide options as they join the struct.
+    /// A `cargo` command with `options` applied.
     #[must_use]
     pub fn cargo(&self, options: CargoOptions) -> Command {
         let mut command = self.command("cargo");
@@ -124,10 +119,7 @@ impl Context {
     }
 }
 
-/// A child command under construction: the program, arguments, and
-/// environment for one spawned process, rooted at the workspace with
-/// cargo-injected env removed. The builder tracks the invocation so
-/// failures can carry a copy-pasteable re-run hint.
+/// A builder for a child command.
 pub struct Command {
     program: String,
     args: Vec<String>,
@@ -137,6 +129,7 @@ pub struct Command {
 }
 
 impl Command {
+    /// Create a new command builder.
     pub(crate) fn new(program: &str, root: &Path, output: OutputMode) -> Self {
         let mut inner = process::Command::new(program);
         inner.current_dir(root);
@@ -184,9 +177,9 @@ impl Command {
         command
     }
 
-    /// Execute per the context's output mode: stream to the terminal for
-    /// a single task, capture for an aggregate. Errors carry the rendered
-    /// command.
+    /// Execute the command.
+    ///
+    /// Depending on the output mode the output will be streamed or captured.
     ///
     /// # Errors
     ///
@@ -229,8 +222,7 @@ impl Command {
         }
     }
 
-    /// The rendered invocation: environment prefixes, then program, then
-    /// arguments — the shape the re-run hints show.
+    /// Render the command to a string.
     pub(crate) fn render(&self) -> String {
         ui::format_shell_command(&self.program, &self.args, &self.envs)
     }
@@ -239,11 +231,10 @@ impl Command {
 /// Builds a task's success report, given the run context.
 pub type SuccessReportFn = fn(&Context) -> Option<String>;
 
-/// The work itself, given the run context.
+/// The task's work.
 pub type RunFn = Box<dyn Fn(&Context) -> Result<(), TaskError>>;
 
-/// A task: presentation metadata plus the work itself. Every field is
-/// public and the task is filled out inline — there is no builder.
+/// An xtask subcommand task.
 pub struct Task {
     /// The subcommand name.
     pub name: &'static str,
@@ -267,8 +258,9 @@ pub struct Task {
     pub run: RunFn,
 }
 
-/// A named aggregate command: runs its task list behind one spinner with a
-/// closing summary.
+/// A named aggregate command.
+///
+/// Runs its task list behind one spinner with a closing summary.
 pub struct Aggregate {
     /// The subcommand name.
     pub name: &'static str,
@@ -276,9 +268,8 @@ pub struct Aggregate {
     /// The one-line description shown by `--help`.
     pub about: &'static str,
 
-    /// The tasks to run, in order (cheapest-first), by name. Every name
-    /// must match a registered task; a mismatch is a startup error
-    /// (exit code 2).
+    /// The tasks to run, in order, by name. Every name must match a
+    /// registered task; a mismatch is a startup error (exit code 2).
     pub tasks: Vec<String>,
 }
 

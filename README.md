@@ -2,20 +2,37 @@
 
 A reusable library for building `cargo xtask` runners.
 
-`boatswain` gives a project's automation crate the full `cargo xtask`
-experience — CLI, streaming and captured execution, spinner UI, failure
-reports, exit codes — from a few lines of `main`. The common checks (fmt,
-clippy, doc, test, coverage, …) ship as opt-in standard tasks; projects
-compose their own task sets and aggregates on top.
+`boatswain` provides a structure and pre-baked common tasks for a project's
+xtask automation crate. Features include:
 
-## Status
+* CLI and argument parsing
+* Multi-step aggregate tasks with nice UI and input capture
+* Bundled set of common tasks
+* Extensible with repo specific tasks and flows
 
-Design approved; the library is implemented (CLI, streaming and captured
-execution, spinner UI, failure reports, exit codes, and the standard
-tasks). The repo's own xtask crate is next. The full design lives in
-[docs/DESIGN.md](docs/DESIGN.md): the public API, execution semantics,
-design decisions, and the implementation plan.
+An example can be found in this crate's own [`xtask/`](xtask/) implementation.
+Setup is covered by the crate-level docs in [`src/lib.rs`](src/lib.rs).
+
+![boatswain CI demo](docs/ci.png)
+
+## Bundled tasks
+
+The `tasks` module contains a set of commonly used tasks:
+
+* `fmt` — Check formatting
+* `machete` — Check for unused dependencies
+* `deny` — Check dependency licenses and security advisories
+* `clippy` — Run lints, denying warnings
+* `doc` — Build documentation, denying warnings
+* `check` — Type-check all targets
+* `test` — Run the test suite
+* `coverage` — Report test coverage
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## AI Disclosure
+
+This crate was created with the assistance of Pi (Qwen4-35B-A3B via Strata).
+Its development has been led and reviewed by humans.

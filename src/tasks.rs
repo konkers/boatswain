@@ -11,6 +11,8 @@ use crate::env as cargo_env;
 use crate::task::{CargoOptions, Context, CoverageOptions, Task, TaskError};
 
 /// Check formatting.
+///
+/// Runs `cargo fmt`.
 #[must_use]
 pub fn fmt(options: CargoOptions) -> Task {
     Task {
@@ -24,8 +26,6 @@ pub fn fmt(options: CargoOptions) -> Task {
     }
 }
 
-/// The work behind the `fmt` task. Keeping it in a named function makes
-/// the closure above a thin forwarder and the logic directly testable.
 fn fmt_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
     ctx.cargo(options)
         .args(["fmt", "--all", "--", "--check"])
@@ -33,6 +33,8 @@ fn fmt_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
 }
 
 /// Check for unused dependencies.
+///
+/// Runs `cargo machete`.
 #[must_use]
 pub fn machete(options: CargoOptions) -> Task {
     Task {
@@ -46,12 +48,13 @@ pub fn machete(options: CargoOptions) -> Task {
     }
 }
 
-/// The work behind the `machete` task.
 fn machete_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
     ctx.cargo(options).args(["machete"]).run()
 }
 
 /// Check dependency licenses and security advisories.
+///
+/// Runs `cargo deny`.
 #[must_use]
 pub fn deny(options: CargoOptions) -> Task {
     Task {
@@ -65,12 +68,13 @@ pub fn deny(options: CargoOptions) -> Task {
     }
 }
 
-/// The work behind the `deny` task.
 fn deny_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
     ctx.cargo(options).args(["deny", "--locked", "check"]).run()
 }
 
-/// Run lints, denying warnings.
+/// Run clippy lints, denying warnings.
+///
+/// Runs `cargo clippy`.
 #[must_use]
 pub fn clippy(options: CargoOptions) -> Task {
     Task {
@@ -84,7 +88,6 @@ pub fn clippy(options: CargoOptions) -> Task {
     }
 }
 
-/// The work behind the `clippy` task.
 fn clippy_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
     ctx.cargo(options)
         .args([
@@ -100,6 +103,8 @@ fn clippy_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
 }
 
 /// Build documentation, denying warnings.
+///
+/// Runs `cargo doc`.
 #[must_use]
 pub fn doc(options: CargoOptions) -> Task {
     Task {
@@ -113,7 +118,6 @@ pub fn doc(options: CargoOptions) -> Task {
     }
 }
 
-/// The work behind the `doc` task.
 fn doc_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
     ctx.cargo(options)
         .env("RUSTDOCFLAGS", "-D warnings")
@@ -121,7 +125,9 @@ fn doc_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
         .run()
 }
 
-/// Type-check all targets.
+/// Check local package and deps for errors.
+///
+/// Runs `cargo check`.
 #[must_use]
 pub fn check(options: CargoOptions) -> Task {
     Task {
@@ -135,7 +141,6 @@ pub fn check(options: CargoOptions) -> Task {
     }
 }
 
-/// The work behind the `check` task.
 fn check_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
     ctx.cargo(options)
         .args(["check", "--workspace", "--all-targets", "--locked"])
@@ -143,6 +148,8 @@ fn check_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
 }
 
 /// Run the test suite.
+///
+/// Rust `cargo test`.
 #[must_use]
 pub fn test(options: CargoOptions) -> Task {
     Task {
@@ -156,14 +163,16 @@ pub fn test(options: CargoOptions) -> Task {
     }
 }
 
-/// The work behind the `test` task.
 fn test_run(ctx: &Context, options: CargoOptions) -> Result<(), TaskError> {
     ctx.cargo(options)
         .args(["test", "--workspace", "--locked"])
         .run()
 }
 
-/// Report test coverage, excluding the packages in `coverage`.
+/// Report test coverage.
+///
+/// Packages can be excluded from coverage.  You probably want to exclude
+/// your local `xtask` package.
 #[must_use]
 pub fn coverage(cargo: CargoOptions, coverage: CoverageOptions) -> Task {
     Task {
@@ -177,10 +186,6 @@ pub fn coverage(cargo: CargoOptions, coverage: CoverageOptions) -> Task {
     }
 }
 
-/// The work behind the `coverage` task. The library owns the `llvm-cov`
-/// invocation; [`CoverageOptions::exclude`] is the one part a consumer
-/// supplies, because only the consumer knows which packages are not what
-/// the report measures (a repo's own xtask crate, say).
 fn coverage_run(
     ctx: &Context,
     cargo: CargoOptions,
@@ -195,7 +200,7 @@ fn coverage_run(
     command.run()
 }
 
-/// Name the coverage report, once one has been written.
+/// Report the the test coverage and report location.
 fn report_coverage(ctx: &Context) -> Option<String> {
     let report = ctx.root.join("target/llvm-cov/html/index.html");
     if !report.exists() {
@@ -218,9 +223,6 @@ fn report_coverage(ctx: &Context) -> Option<String> {
 }
 
 /// Line coverage of the last measured run, as a percentage.
-///
-/// Re-reads the profiling data llvm-cov already wrote, which is far cheaper
-/// than measuring again.
 fn read_line_coverage(root: &Path) -> Option<f64> {
     let mut command = process::Command::new("cargo");
     command
