@@ -3,6 +3,9 @@ name = "boatswain"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+description = "A reusable library for building cargo xtask runners."
+repository = "https://github.com/konkers/boatswain"
+
 
 [lints]
 workspace = true
